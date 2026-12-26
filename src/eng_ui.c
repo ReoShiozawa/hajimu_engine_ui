@@ -18,6 +18,8 @@ typedef struct {
     bool  used;
     /* チェックボックス / ラジオ / トグル */
     bool  checked;
+    bool  initialized;
+    bool  is_radio;
     int   group_id;   /* ラジオグループ識別子 / タブグループID */
     /* スライダー / プログレス */
     float norm_val;
@@ -115,7 +117,7 @@ bool ui_held(float x, float y, float w, float h) {
 
 /* ── ボタン ─────────────────────────────────────────────*/
 int ui_button(int id, float x, float y, float w, float h) {
-    UIWidget* wid = widget_get(id);
+    (void)id; /* Stateless buttons do not need persistent widget slots. */
     bool over  = rect_contains(x, y, w, h, g.mx, g.my);
     bool click = over && g.just_clicked;
     if (click) return 3;          /* クリック完了 */
@@ -129,7 +131,7 @@ bool ui_checkbox(int id, float x, float y, float w, float h, bool initial_val) {
     UIWidget* wid = widget_get(id);
     if (!wid) return initial_val;
     /* 初回:  initial_val で初期化 */
-    if (!wid->checked && initial_val) wid->checked = true; /* 注意: 既存 false にはセットしない */
+    if (!wid->initialized) { wid->checked = initial_val; wid->initialized = true; }
 
     if (rect_contains(x, y, w, h, g.mx, g.my) && g.just_clicked)
         wid->checked = !wid->checked;
@@ -140,6 +142,7 @@ bool ui_checkbox(int id, float x, float y, float w, float h, bool initial_val) {
 float ui_slider(int id, float x, float y, float w, float h, float norm_val) {
     UIWidget* wid = widget_get(id);
     if (!wid) return norm_val;
+    if (!wid->initialized) { wid->norm_val = fminf(1, fmaxf(0, norm_val)); wid->initialized = true; }
     if (rect_contains(x, y, w, h, g.mx, g.my) && g.is_down) {
         float t = (g.mx - x) / w;
         if (t < 0.0f) t = 0.0f;
@@ -180,20 +183,23 @@ const char* ui_text_field(int id, const char* append, int backspace_count,
                            int max_len) {
     UITextField* f = field_get(id);
     if (!f) return "";
-    if (backspace_count > 0) {
-        int len = (int)strlen(f->buf);
-        int del = backspace_count < len ? backspace_count : len;
-        f->buf[len - del] = '\0';
+    size_t cur = strlen(f->buf);
+    while (backspace_count > 0 && cur > 0) {
+        --backspace_count;
+        do { --cur; } while (cur && ((unsigned char)f->buf[cur] & 0xc0u) == 0x80u);
+        f->buf[cur] = '\0';
     }
-    if (append && *append) {
-        int cur = (int)strlen(f->buf);
-        int add = (int)strlen(append);
-        if (max_len <= 0) max_len = UI_TEXTFIELD_LEN - 1;
-        if (cur + add > max_len) add = max_len - cur;
-        if (add > 0) {
-            strncat(f->buf, append, add);
-            f->buf[UI_TEXTFIELD_LEN - 1] = '\0';
-        }
+    size_t limit = max_len > 0 && max_len < UI_TEXTFIELD_LEN
+                    ? (size_t)max_len : sizeof(f->buf)-1;
+    if (append && cur < limit) {
+        /* Limit bytes as before, but copy only complete UTF-8 code points. */
+        size_t remaining = limit-cur;
+        size_t add = 0;
+        while (add < remaining && append[add]) ++add;
+        if (add && append[add] && ((unsigned char)append[add] & 0xc0u) == 0x80u)
+            do { --add; } while (add && ((unsigned char)append[add] & 0xc0u) == 0x80u);
+        memmove(f->buf+cur, append, add);
+        f->buf[cur+add] = '\0';
     }
     return f->buf;
 }
@@ -257,11 +263,18 @@ bool ui_radio(int id, int group_id, float x, float y, float w, float h,
     if (!wid) return false;
     wid->group_id = group_id;
     /* 初回 initial_selected で初期化 */
-    if (!wid->checked && initial_selected) wid->checked = true;
+    if (!wid->initialized) {
+        wid->checked = initial_selected;
+        for (int i = 0; i < UI_MAX_WIDGETS; ++i)
+            if (g.widgets[i].is_radio && g.widgets[i].group_id == group_id && g.widgets[i].checked)
+                wid->checked = false;
+        wid->is_radio = true;
+        wid->initialized = true;
+    }
     if (rect_contains(x, y, w, h, g.mx, g.my) && g.just_clicked) {
         /* 同グループの他ウィジェットを全て OFF にしてから自分を ON */
         for (int i = 0; i < UI_MAX_WIDGETS; ++i) {
-            if (g.widgets[i].used && g.widgets[i].group_id == group_id)
+            if (g.widgets[i].is_radio && g.widgets[i].group_id == group_id)
                 g.widgets[i].checked = false;
         }
         wid->checked = true;
@@ -274,7 +287,7 @@ bool ui_toggle(int id, float x, float y, float w, float h, bool initial_val) {
     UIWidget* wid = widget_get(id);
     if (!wid) return initial_val;
     /* 初回 initial_val で初期化 */
-    if (!wid->checked && initial_val) wid->checked = true;
+    if (!wid->initialized) { wid->checked = initial_val; wid->initialized = true; }
     if (rect_contains(x, y, w, h, g.mx, g.my) && g.just_clicked)
         wid->checked = !wid->checked;
     return wid->checked;
@@ -292,8 +305,11 @@ int ui_dropdown(int id, float x, float y, float w, float h,
     (void)items; /* 描画はゲーム側 */
 
     /* 初回選択値を設定 */
-    if (wid->dropdown_selected == 0 && initial >= 0 && initial < count)
-        wid->dropdown_selected = initial;
+    if (!wid->initialized && count > 0) {
+        wid->dropdown_selected = initial >= 0 && initial < count ? initial : 0;
+        wid->initialized = true;
+    }
+    if (wid->dropdown_selected >= count) wid->dropdown_selected = 0;
 
     /* ヘッダー部分クリックで開閉トグル */
     if (rect_contains(x, y, w, h, g.mx, g.my) && g.just_clicked) {
@@ -302,12 +318,11 @@ int ui_dropdown(int id, float x, float y, float w, float h,
 
     /* 開いているときは選択肢エリアのクリックを拾う */
     if (wid->dropdown_open && count > 0) {
-        for (int i = 0; i < count; i++) {
-            float iy = y + h + h * i;
-            if (rect_contains(x, iy, w, h, g.mx, g.my) && g.just_clicked) {
-                wid->dropdown_selected = i;
-                wid->dropdown_open = false;
-                break;
+        if (g.just_clicked && h > 0 && g.mx >= x && g.mx < x+w) {
+            double index = floor(((double)g.my-y-h)/h);
+            if (index >= 0 && index < count) {
+                wid->dropdown_selected=(int)index;
+                wid->dropdown_open=false;
             }
         }
     }
@@ -328,7 +343,7 @@ float ui_spinner(int id, float x, float y, float w, float h,
     if (!wid) return val;
 
     /* 初期値 (初回のみ) */
-    if (wid->spin_val == 0.0f && val != 0.0f) wid->spin_val = val;
+    if (!wid->initialized) { wid->spin_val = val; wid->initialized = true; }
 
     /* + ボタン: 右上 1/4 */
     float bw = w * 0.25f;

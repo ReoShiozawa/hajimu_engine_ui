@@ -6,13 +6,16 @@
 #include "eng_ui.h"
 #include <hajimu_plugin.h>
 #include <stdio.h>
+#include <limits.h>
+#include <float.h>
 #include <string.h>
 
 /* ── マクロ ──────────────────────────────────────────────*/
 #define NEED(n)  if (argc < (n)) return hajimu_null()
-#define NUM(i)   ((float)args[i].number)
-#define STR(i)   (args[i].string.data)
-#define BOOL_(i) (args[i].boolean)
+#define NUM(i) (args[i].type==VALUE_NUMBER && args[i].number>=-FLT_MAX && args[i].number<=FLT_MAX ? (float)args[i].number : 0.0f)
+#define INT_ARG(i) (args[i].type==VALUE_NUMBER && args[i].number>=INT_MIN && args[i].number<=INT_MAX ? (int)args[i].number : 0)
+#define STR(i) (args[i].type==VALUE_STRING && args[i].string.data ? args[i].string.data : "")
+#define BOOL_(i) (args[i].type==VALUE_BOOL && args[i].boolean)
 
 /* ── 初期化・更新 ────────────────────────────────────────*/
 static Value fn_ui_init(int argc, Value* args) {
@@ -49,41 +52,41 @@ static Value fn_ui_held(int argc, Value* args) {
 static Value fn_ui_button(int argc, Value* args) {
     NEED(5);
     return hajimu_number((double)ui_button(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4)));
 }
 
 static Value fn_ui_checkbox(int argc, Value* args) {
     NEED(6);
     return hajimu_bool(ui_checkbox(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4), BOOL_(5)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4), BOOL_(5)));
 }
 
 static Value fn_ui_slider(int argc, Value* args) {
     NEED(6);
     return hajimu_number((double)ui_slider(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4), NUM(5)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4), NUM(5)));
 }
 
 static Value fn_ui_scroll(int argc, Value* args) {
     NEED(7);
     return hajimu_number((double)ui_scroll(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4), NUM(5), NUM(6)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4), NUM(5), NUM(6)));
 }
 
 /* ── テキスト入力 ────────────────────────────────────────*/
 static Value fn_ui_text_field(int argc, Value* args) {
     NEED(4);
     const char* s = ui_text_field(
-        (int)args[0].number,
+        INT_ARG(0),
         STR(1),
-        (int)args[2].number,
-        (int)args[3].number);
+        INT_ARG(2),
+        INT_ARG(3));
     return hajimu_string(s);
 }
 
 static Value fn_ui_text_clear(int argc, Value* args) {
     NEED(1);
-    ui_text_field_clear((int)args[0].number);
+    ui_text_field_clear(INT_ARG(0));
     return hajimu_null();
 }
 
@@ -115,7 +118,7 @@ static Value fn_ui_layout_y(int argc, Value* args) {
 static Value fn_ui_btn_color(int argc, Value* args) {
     NEED(1);
     float r, g, b, a;
-    ui_button_color((int)args[0].number, &r, &g, &b, &a);
+    ui_button_color(INT_ARG(0), &r, &g, &b, &a);
     char buf[64];
     snprintf(buf, sizeof(buf), "%.3f,%.3f,%.3f,%.3f", r, g, b, a);
     return hajimu_string(buf);
@@ -135,20 +138,20 @@ static Value fn_ui_hp_color(int argc, Value* args) {
 static Value fn_ui_progress(int argc, Value* args) {
     NEED(6);
     return hajimu_number((double)ui_progress(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4), NUM(5)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4), NUM(5)));
 }
 
 static Value fn_ui_radio(int argc, Value* args) {
     NEED(7);
     return hajimu_bool(ui_radio(
-        (int)args[0].number, (int)args[1].number,
+        INT_ARG(0), INT_ARG(1),
         NUM(2), NUM(3), NUM(4), NUM(5), BOOL_(6)));
 }
 
 static Value fn_ui_toggle(int argc, Value* args) {
     NEED(6);
     return hajimu_bool(ui_toggle(
-        (int)args[0].number, NUM(1), NUM(2), NUM(3), NUM(4), BOOL_(5)));
+        INT_ARG(0), NUM(1), NUM(2), NUM(3), NUM(4), BOOL_(5)));
 }
 
 /* ── v1.2.0 追加ウィジェット ─────────────────────────────*/
@@ -156,31 +159,31 @@ static Value fn_ui_dropdown(int argc, Value* args) {
     /* 引数: id, x, y, w, h, initial → 選択中インデックスを返す
      * items は jp 側で管理; C側はインデックスと開閉状態のみ */
     NEED(6);
-    int id = (int)args[0].number;
+    int id = INT_ARG(0);
     /* items はゲーム側で描画するため NULLを渡す */
     return hajimu_number(ui_dropdown(id, NUM(1), NUM(2), NUM(3), NUM(4),
-                                     NULL, 0, (int)args[5].number));
+                                     NULL, argc >= 7 ? INT_ARG(6) : 0, INT_ARG(5)));
 }
 static Value fn_ui_dropdown_open(int argc, Value* args) {
     NEED(1);
-    return hajimu_bool(ui_dropdown_open((int)args[0].number));
+    return hajimu_bool(ui_dropdown_open(INT_ARG(0)));
 }
 static Value fn_ui_spinner(int argc, Value* args) {
     /* id, x, y, w, h, val, min, max, step */
     NEED(9);
-    return hajimu_number(ui_spinner((int)args[0].number,
+    return hajimu_number(ui_spinner(INT_ARG(0),
                                     NUM(1), NUM(2), NUM(3), NUM(4),
                                     NUM(5), NUM(6), NUM(7), NUM(8)));
 }
 static Value fn_ui_tab(int argc, Value* args) {
     /* id, group_id, x, y, w, h, initial */
     NEED(7);
-    return hajimu_bool(ui_tab((int)args[0].number, (int)args[1].number,
+    return hajimu_bool(ui_tab(INT_ARG(0), INT_ARG(1),
                                NUM(2), NUM(3), NUM(4), NUM(5), BOOL_(6)));
 }
 static Value fn_ui_tab_selected(int argc, Value* args) {
     NEED(1);
-    return hajimu_number(ui_tab_selected((int)args[0].number));
+    return hajimu_number(ui_tab_selected(INT_ARG(0)));
 }
 
 /* ── プラグインテーブル ─────────────────────────────────*/
@@ -214,7 +217,7 @@ static HajimuPluginFunc funcs[] = {
     { "UIラジオ",         fn_ui_radio,         7, 7 },
     { "UIトグル",         fn_ui_toggle,        6, 6 },
     /* v1.2.0 */
-    { "UIドロップダウン",     fn_ui_dropdown,      6, 6 },
+    { "UIドロップダウン",     fn_ui_dropdown,      6, 7 },
     { "UIドロップダウン開閉", fn_ui_dropdown_open, 1, 1 },
     { "UIスピナー",           fn_ui_spinner,       9, 9 },
     { "UIタブ",               fn_ui_tab,           7, 7 },

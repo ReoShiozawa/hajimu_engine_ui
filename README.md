@@ -59,3 +59,5 @@ make install  # → ~/.hajimu/plugins/engine_ui/
 ## ライセンス
 
 MIT License — Copyright (c) 2026 Reo Shiozawa
+
+ドロップダウンで項目をクリック選択する場合は、7番目の引数に項目数を指定します（例：`UIドロップダウン(1, 0, 0, 100, 20, 0, 3)`）。選択結果は0始まりです。テキスト入力の削除はUTF-8の文字単位、容量は最大255バイトです。

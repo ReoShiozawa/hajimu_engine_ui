@@ -36,3 +36,13 @@ set_target_properties(engine_ui PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(test_widget_values tests/test_widget_values.c src/eng_ui.c)
+    target_include_directories(test_widget_values PRIVATE include vendor)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(test_widget_values PRIVATE m dl pthread)
+    endif()
+    add_test(NAME test_widget_values COMMAND test_widget_values)
+endif()
