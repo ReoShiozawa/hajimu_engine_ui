@@ -1,5 +1,13 @@
 # hajimu_engine_ui
 
+**v1.2.1** | 選択状態、ドロップダウンの引数、日本語入力の削除処理を修正。
+
+```sh
+hajimu pkg add engine_ui
+hajimu pkg audit
+```
+
+
 > **はじむ言語**向け IMGUI スタイル UI 状態管理プラグイン
 
 描画は行わず **UI 状態 (ホバー/クリック/値)** だけを管理します。  
