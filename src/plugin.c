@@ -7,6 +7,7 @@
 #include <hajimu_plugin.h>
 #include <stdio.h>
 #include <limits.h>
+#include <math.h>
 #include <float.h>
 #include <string.h>
 
@@ -187,7 +188,63 @@ static Value fn_ui_tab_selected(int argc, Value* args) {
 }
 
 /* ── プラグインテーブル ─────────────────────────────────*/
+/* 分割ペインはレンダラーを所有しない。他のペインの返した矩形もそのまま入力できる。 */
+static Value pane_rect_value(UIPaneRect r) {
+    Value list = hajimu_array();
+    hajimu_array_push(&list, hajimu_number(r.x)); hajimu_array_push(&list, hajimu_number(r.y));
+    hajimu_array_push(&list, hajimu_number(r.w)); hajimu_array_push(&list, hajimu_number(r.h));
+    return list;
+}
+static bool pane_id(Value v) {
+    return v.type == VALUE_NUMBER && v.number >= 1 && v.number <= INT_MAX && floor(v.number) == v.number;
+}
+static Value pane_call(int argc, Value *args, bool interactive) {
+    if (argc != (interactive ? 7 : 6)) return hajimu_null();
+    int id = 0;
+    if (interactive) {
+        if (!pane_id(args[0])) return hajimu_null();
+        id = (int)args[0].number;
+        ++args;
+    }
+    Value rect = args[0], axis = args[1];
+    if (rect.type != VALUE_ARRAY || rect.array.length != 4 || !rect.array.elements ||
+        axis.type != VALUE_STRING || !axis.string.data || axis.string.byte_length != 6) goto invalid;
+    bool vertical;
+    if (!memcmp(axis.string.data, "左右", 6)) vertical = false;
+    else if (!memcmp(axis.string.data, "上下", 6)) vertical = true;
+    else goto invalid;
+    double r[4];
+    for (int i = 0; i < 4; ++i) {
+        if (rect.array.elements[i].type != VALUE_NUMBER || args[i+2].type != VALUE_NUMBER) goto invalid;
+        r[i] = rect.array.elements[i].number;
+    }
+    UIPaneRect p = {r[0],r[1],r[2],r[3]};
+    UIPaneSplit result;
+    double pos=args[2].number, a=args[3].number, b=args[4].number, bar=args[5].number;
+    bool ok = interactive ? ui_pane_update(id,p,vertical,pos,a,b,bar,&result) :
+                            ui_pane_layout(p,vertical,pos,a,b,bar,&result);
+    if (!ok) goto invalid;
+    Value out = hajimu_array();
+    hajimu_array_push(&out, pane_rect_value(result.first));
+    hajimu_array_push(&out, pane_rect_value(result.grip));
+    hajimu_array_push(&out, pane_rect_value(result.second));
+    hajimu_array_push(&out, hajimu_number(result.position));
+    hajimu_array_push(&out, hajimu_bool(result.dragging));
+    return out;
+invalid:
+    if (interactive) ui_pane_cancel(id);
+    return hajimu_null();
+}
+static Value fn_pane_layout(int argc, Value* args) { return pane_call(argc,args,false); }
+static Value fn_pane_update(int argc, Value* args) { return pane_call(argc,args,true); }
+static Value fn_pane_cancel(int argc, Value* args) {
+    return hajimu_bool(argc == 1 && pane_id(args[0]) && ui_pane_cancel((int)args[0].number));
+}
+
 static HajimuPluginFunc funcs[] = {
+    { "UI分割配置", fn_pane_layout, 6, 6 },
+    { "UI分割操作", fn_pane_update, 7, 7 },
+    { "UI分割取消", fn_pane_cancel, 1, 1 },
     /* 初期化・更新 */
     { "UI初期化",         fn_ui_init,          0, 0 },
     { "UI更新",           fn_ui_update,        5, 5 },

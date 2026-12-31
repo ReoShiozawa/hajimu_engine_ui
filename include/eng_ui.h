@@ -86,6 +86,21 @@ const char* ui_text_field(int id, const char* append, int backspace_count,
 /** テキストフィールドのバッファをクリア。 */
 void ui_text_field_clear(int id);
 
+/* ── 描画から独立した分割ペイン ────────────────────────*/
+typedef struct { double x, y, w, h; } UIPaneRect;
+typedef struct {
+    UIPaneRect first, grip, second;
+    double position;      /* 親の左端/上端からのpx。絶対座標ではない。 */
+    bool dragging;
+} UIPaneSplit;
+/* vertical=false: 左右、true: 上下。両最小寸法を守れなければ false。 */
+bool ui_pane_layout(UIPaneRect parent, bool vertical, double position,
+                    double first_min, double second_min, double grip, UIPaneSplit *out);
+bool ui_pane_update(int id, UIPaneRect parent, bool vertical, double position,
+                    double first_min, double second_min, double grip, UIPaneSplit *out);
+/* ドラッグの捕捉だけ解除する。Undo用の位置は呼び出し元が保存する。 */
+bool ui_pane_cancel(int id);
+
 /* ── レイアウトヘルパー ─────────────────────────────────*/
 
 /** レイアウトカーソル初期化。(origin_x, origin_y) からスタート。 */
