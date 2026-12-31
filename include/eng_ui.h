@@ -101,6 +101,27 @@ bool ui_pane_update(int id, UIPaneRect parent, bool vertical, double position,
 /* ドラッグの捕捉だけ解除する。Undo用の位置は呼び出し元が保存する。 */
 bool ui_pane_cancel(int id);
 
+/* 描画部品と分離した配置スナップショット。IDはアプリ側で安定させる。 */
+enum { UI_WORKSPACE_ITEMS=64,UI_WORKSPACE_PROFILES=16,UI_WORKSPACE_HISTORY=32 };
+typedef enum { UI_DOCK_LEFT,UI_DOCK_RIGHT,UI_DOCK_TOP,UI_DOCK_BOTTOM,UI_DOCK_TAB,UI_DOCK_FLOAT } UIDockZone;
+typedef struct {
+    int id, group;
+    double position;   /* 分割位置 */
+    bool visible, pinned;
+    UIDockZone zone;
+    UIPaneRect rect;  /* 浮動時の矩形。ドッキング時はゼロ。 */
+} UIWorkspaceItem;
+typedef struct {int count; UIWorkspaceItem items[UI_WORKSPACE_ITEMS];} UIWorkspace;
+typedef struct {char name[64];UIWorkspace layout;} UIWorkspaceProfile;
+bool ui_workspace_validate(const UIWorkspace*layout);
+bool ui_workspace_apply(const UIWorkspace*layout);
+const UIWorkspace*ui_workspace_current(void);
+bool ui_workspace_step(bool redo);
+bool ui_workspace_save(const char*name);
+bool ui_workspace_restore(const char*name);
+int ui_workspace_profiles(UIWorkspaceProfile out[UI_WORKSPACE_PROFILES]);
+bool ui_workspace_import(const UIWorkspaceProfile*profiles,int count);
+
 /* ── レイアウトヘルパー ─────────────────────────────────*/
 
 /** レイアウトカーソル初期化。(origin_x, origin_y) からスタート。 */

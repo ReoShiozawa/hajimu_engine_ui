@@ -93,8 +93,17 @@ static UITextField* field_get(int id) {
     return NULL;
 }
 
+/* 配置もコンテキスト初期化と同じ寿命。 */
+static UIWorkspace ws_current, ws_undo[UI_WORKSPACE_HISTORY+1];
+static UIWorkspaceProfile ws_saved[UI_WORKSPACE_PROFILES];
+static int ws_count, ws_pos, ws_profiles;
+
 /* ── 初期化・更新 ────────────────────────────────────────*/
-void ui_init(void) { memset(&g, 0, sizeof(g)); }
+void ui_init(void) {
+    memset(&g,0,sizeof(g));memset(&ws_current,0,sizeof(ws_current));
+    memset(ws_undo,0,sizeof(ws_undo));memset(ws_saved,0,sizeof(ws_saved));
+    ws_count=ws_pos=ws_profiles=0;
+}
 
 void ui_update(float mx, float my, bool is_down,
                bool just_clicked, bool just_released) {
@@ -473,4 +482,75 @@ bool ui_pane_update(int id, UIPaneRect parent, bool vertical, double position,
         out->dragging = g.pane_capture == id;
     }
     return true;
+}
+
+
+bool ui_workspace_validate(const UIWorkspace*layout) {
+    if(!layout||layout->count<0||layout->count>UI_WORKSPACE_ITEMS)return false;
+    for(int i=0;i<layout->count;i++){
+        const UIWorkspaceItem*item=layout->items+i;UIPaneRect r=item->rect;
+        if(item->id<=0||item->group<0||!isfinite(item->position)||item->position<0||item->position>8000000||
+           item->zone<UI_DOCK_LEFT||item->zone>UI_DOCK_FLOAT)return false;
+        for(int j=0;j<i;j++)if(layout->items[j].id==item->id)return false;
+        if(item->zone==UI_DOCK_FLOAT){
+            if(!isfinite(r.x)||!isfinite(r.y)||!isfinite(r.w)||!isfinite(r.h)||fabs(r.x)>8000000||fabs(r.y)>8000000||
+               r.w<1||r.h<1||r.w>8000000||r.h>8000000||fabs(r.x+r.w)>8000000||fabs(r.y+r.h)>8000000)return false;
+        } else if(r.x!=0||r.y!=0||r.w!=0||r.h!=0)return false;
+    }
+    return true;
+}
+static bool ws_equal(const UIWorkspace*a,const UIWorkspace*b){
+    if(a->count!=b->count)return false;
+    for(int i=0;i<a->count;i++){
+        const UIWorkspaceItem*x=a->items+i,*y=b->items+i;
+        if(x->id!=y->id||x->group!=y->group||x->position!=y->position||x->visible!=y->visible||x->pinned!=y->pinned||
+           x->zone!=y->zone||x->rect.x!=y->rect.x||x->rect.y!=y->rect.y||x->rect.w!=y->rect.w||x->rect.h!=y->rect.h)return false;
+    }return true;
+}
+bool ui_workspace_apply(const UIWorkspace*layout){
+    if(!ui_workspace_validate(layout))return false;
+    if(ws_equal(layout,&ws_current))return true;
+    UIWorkspace copy=*layout;
+    ws_count=ws_pos;
+    if(ws_count==UI_WORKSPACE_HISTORY){
+        memmove(ws_undo,ws_undo+1,UI_WORKSPACE_HISTORY*sizeof(UIWorkspace));ws_count--;
+    }
+    ws_undo[++ws_count]=copy;ws_pos=ws_count;ws_current=copy;
+    return true;
+}
+const UIWorkspace*ui_workspace_current(void){return &ws_current;}
+bool ui_workspace_step(bool redo){
+    if((redo&&ws_pos==ws_count)||(!redo&&!ws_pos))return false;
+    ws_pos+=redo?1:-1;ws_current=ws_undo[ws_pos];return true;
+}
+static bool ws_name_valid(const char*name){
+    if(!name)return false;
+    size_t n=0;while(n<64&&name[n])n++;
+    return n>0&&n<64&&!strpbrk(name,"\r\n\t");
+}
+static int ws_profile(const char*name){
+    if(!ws_name_valid(name))return -1;
+    for(int i=0;i<ws_profiles;i++)if(!strcmp(ws_saved[i].name,name))return i;
+    return -1;
+}
+bool ui_workspace_save(const char*name){
+    if(!ws_name_valid(name))return false;
+    int i=ws_profile(name);if(i<0){if(ws_profiles==UI_WORKSPACE_PROFILES)return false;i=ws_profiles++;}
+    snprintf(ws_saved[i].name,64,"%s",name);ws_saved[i].layout=ws_current;return true;
+}
+bool ui_workspace_restore(const char*name){
+    int i=ws_profile(name);return i>=0&&ui_workspace_apply(&ws_saved[i].layout);
+}
+int ui_workspace_profiles(UIWorkspaceProfile out[UI_WORKSPACE_PROFILES]){
+    if(out)memcpy(out,ws_saved,ws_profiles*sizeof(UIWorkspaceProfile));
+    return ws_profiles;
+}
+bool ui_workspace_import(const UIWorkspaceProfile*profiles,int count){
+    if(count<0||count>UI_WORKSPACE_PROFILES||(count&&!profiles))return false;
+    for(int i=0;i<count;i++){
+        if(!ws_name_valid(profiles[i].name)||!ui_workspace_validate(&profiles[i].layout))return false;
+        for(int j=0;j<i;j++)if(!strcmp(profiles[j].name,profiles[i].name))return false;
+    }
+    if(count)memmove(ws_saved,profiles,count*sizeof(UIWorkspaceProfile));
+    ws_profiles=count;return true;
 }
