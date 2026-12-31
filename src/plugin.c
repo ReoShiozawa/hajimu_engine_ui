@@ -241,7 +241,67 @@ static Value fn_pane_cancel(int argc, Value* args) {
     return hajimu_bool(argc == 1 && pane_id(args[0]) && ui_pane_cancel((int)args[0].number));
 }
 
+/* 数値・真偽・有限矩形で構成したバージョン移行しやすい配列。 */
+static bool ws_int(Value v,int lo,int hi){
+    return v.type==VALUE_NUMBER&&v.number>=lo&&v.number<=hi&&floor(v.number)==v.number;
+}
+static bool ws_read(Value v,UIWorkspace*out){
+    if(v.type!=VALUE_ARRAY||v.array.length<0||v.array.length>UI_WORKSPACE_ITEMS)return false;
+    UIWorkspace next={.count=v.array.length};
+    for(int i=0;i<next.count;i++){
+        Value row=v.array.elements[i];
+        if(row.type!=VALUE_ARRAY||row.array.length!=7)return false;
+        Value*a=row.array.elements,rect=a[6];
+        if(!ws_int(a[0],1,INT_MAX)||a[1].type!=VALUE_NUMBER||a[2].type!=VALUE_BOOL||a[3].type!=VALUE_BOOL||
+           !ws_int(a[4],UI_DOCK_LEFT,UI_DOCK_FLOAT)||!ws_int(a[5],0,INT_MAX)||rect.type!=VALUE_ARRAY||rect.array.length!=4)return false;
+        double d[4];for(int j=0;j<4;j++){if(rect.array.elements[j].type!=VALUE_NUMBER)return false;d[j]=rect.array.elements[j].number;}
+        next.items[i]=(UIWorkspaceItem){.id=(int)a[0].number,.position=a[1].number,.visible=a[2].boolean,.pinned=a[3].boolean,
+          .zone=(UIDockZone)a[4].number,.group=(int)a[5].number,.rect={d[0],d[1],d[2],d[3]}};
+    }
+    if(!ui_workspace_validate(&next))return false;*out=next;return true;
+}
+static Value ws_write(const UIWorkspace*ws){
+    Value out=hajimu_array();
+    for(int i=0;i<ws->count;i++){
+        const UIWorkspaceItem*a=&ws->items[i];Value e=hajimu_array();
+        hajimu_array_push(&e,hajimu_number(a->id));hajimu_array_push(&e,hajimu_number(a->position));
+        hajimu_array_push(&e,hajimu_bool(a->visible));hajimu_array_push(&e,hajimu_bool(a->pinned));
+        hajimu_array_push(&e,hajimu_number(a->zone));hajimu_array_push(&e,hajimu_number(a->group));
+        hajimu_array_push(&e,pane_rect_value(a->rect));hajimu_array_push(&out,e);
+    }return out;
+}
+static bool ws_valid_name(Value v){return v.type==VALUE_STRING&&v.string.data&&v.string.byte_length>0&&v.string.byte_length<64&&strlen(v.string.data)==(size_t)v.string.byte_length;}
+static Value fn_ws_apply(int argc,Value*args){UIWorkspace ws;return hajimu_bool(argc==1&&ws_read(args[0],&ws)&&ui_workspace_apply(&ws));}
+static Value fn_ws_current(int argc,Value*args){(void)argc;(void)args;return ws_write(ui_workspace_current());}
+static Value fn_ws_step(int argc,Value*args){return hajimu_bool(argc==1&&args[0].type==VALUE_BOOL&&ui_workspace_step(args[0].boolean));}
+static Value fn_ws_save(int argc,Value*args){return hajimu_bool(argc==1&&ws_valid_name(args[0])&&ui_workspace_save(args[0].string.data));}
+static Value fn_ws_restore(int argc,Value*args){return hajimu_bool(argc==1&&ws_valid_name(args[0])&&ui_workspace_restore(args[0].string.data));}
+static Value fn_ws_export(int argc,Value*args){
+    (void)argc;(void)args;UIWorkspaceProfile saved[UI_WORKSPACE_PROFILES];int n=ui_workspace_profiles(saved);
+    Value out=hajimu_array();hajimu_array_push(&out,hajimu_number(1));Value entries=hajimu_array();
+    for(int i=0;i<n;i++){Value entry=hajimu_array();hajimu_array_push(&entry,hajimu_string(saved[i].name));hajimu_array_push(&entry,ws_write(&saved[i].layout));hajimu_array_push(&entries,entry);}
+    hajimu_array_push(&out,entries);return out;
+}
+static Value fn_ws_import(int argc,Value*args){
+    if(argc!=1||args[0].type!=VALUE_ARRAY||args[0].array.length!=2)return hajimu_bool(false);
+    Value ver=args[0].array.elements[0],rows=args[0].array.elements[1];
+    if(!ws_int(ver,1,1)||rows.type!=VALUE_ARRAY||rows.array.length<0||rows.array.length>UI_WORKSPACE_PROFILES)return hajimu_bool(false);
+    UIWorkspaceProfile saved[UI_WORKSPACE_PROFILES]={0};
+    for(int i=0;i<rows.array.length;i++){
+        Value entry=rows.array.elements[i];
+        if(entry.type!=VALUE_ARRAY||entry.array.length!=2||!ws_valid_name(entry.array.elements[0])||!ws_read(entry.array.elements[1],&saved[i].layout))return hajimu_bool(false);
+        snprintf(saved[i].name,sizeof(saved[i].name),"%s",entry.array.elements[0].string.data);
+    }return hajimu_bool(ui_workspace_import(saved,rows.array.length));
+}
+
 static HajimuPluginFunc funcs[] = {
+    {"UI配置変更",fn_ws_apply,1,1},
+    {"UI配置状態",fn_ws_current,0,0},
+    {"UI配置履歴",fn_ws_step,1,1},
+    {"UI配置保存",fn_ws_save,1,1},
+    {"UI配置復元",fn_ws_restore,1,1},
+    {"UI配置書出",fn_ws_export,0,0},
+    {"UI配置取込",fn_ws_import,1,1},
     { "UI分割配置", fn_pane_layout, 6, 6 },
     { "UI分割操作", fn_pane_update, 7, 7 },
     { "UI分割取消", fn_pane_cancel, 1, 1 },
