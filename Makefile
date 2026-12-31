@@ -23,7 +23,7 @@ CMAKE_FLAGS = -DCMAKE_BUILD_TYPE=Release -Wno-dev
 
 all: $(OUTPUT)
 
-$(OUTPUT): CMakeLists.txt
+$(OUTPUT): CMakeLists.txt $(wildcard src/*.c include/*.h)
 	cmake -S . -B $(BUILD_DIR) $(CMAKE_FLAGS)
 	cmake --build $(BUILD_DIR) -j$(NCPU)
 	@echo "  ビルド完了: $(OUTPUT)"

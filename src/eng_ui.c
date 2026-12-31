@@ -47,6 +47,9 @@ static struct {
     bool  is_down;
     bool  just_clicked;
     bool  just_released;
+    int pane_capture;            /* 分割バー同士では同時にひとつだけ捕捉する。 */
+    double pane_offset;          /* つまみ内の握った位置。初回に境界が飛ぶのを防ぐ。 */
+    bool pane_click_claimed;
     UIWidget     widgets[UI_MAX_WIDGETS];
     UITextField  fields[UI_MAX_TEXTFIELDS];
     /* レイアウト */
@@ -95,6 +98,10 @@ void ui_init(void) { memset(&g, 0, sizeof(g)); }
 
 void ui_update(float mx, float my, bool is_down,
                bool just_clicked, bool just_released) {
+    /* 表示を外したバーが次のクリックまで所有権を残さないようにする。
+     * 解放そのもののフレームだけは最終ポインター位置を渡せるよう保持。 */
+    if (just_clicked || (!is_down && !just_released)) g.pane_capture = 0;
+    g.pane_click_claimed = false;
     g.mx = mx; g.my = my;
     g.is_down      = is_down;
     g.just_clicked  = just_clicked;
@@ -404,4 +411,66 @@ int ui_tab_selected(int group_id) {
             return g.widgets[i].tab_selected;
     }
     return 0;
+}
+
+
+/* 座標の上限はUI更新側(float)でも1pxを区別できる範囲に絞る。
+ * 不正・過小な寸法を強引に丸めて、負の子領域を返すことはしない。 */
+bool ui_pane_layout(UIPaneRect p, bool vertical, double position,
+                    double a, double b, double grip, UIPaneSplit *out) {
+    const double limit = 8000000;
+    if (!out || !isfinite(p.x) || !isfinite(p.y) || !isfinite(p.w) || !isfinite(p.h) ||
+        !isfinite(position) || !isfinite(a) || !isfinite(b) || !isfinite(grip) ||
+        fabs(p.x) > limit || fabs(p.y) > limit || p.w <= 0 || p.h <= 0 ||
+        p.w > limit || p.h > limit || fabs(p.x+p.w) > limit || fabs(p.y+p.h) > limit ||
+        a < 0 || b < 0 || grip <= 0) return false;
+    double extent = vertical ? p.h : p.w;
+    if (grip > extent || a > extent-grip || b > extent-grip-a) return false;
+    double pos = fmin(extent - grip - b, fmax(a, position));
+    UIPaneSplit result = {.first=p, .grip=p, .second=p, .position=pos};
+    if (vertical) {
+        result.first.h = pos;
+        result.grip.y = p.y + pos; result.grip.h = grip;
+        result.second.y = result.grip.y + grip; result.second.h = extent - pos - grip;
+    } else {
+        result.first.w = pos;
+        result.grip.x = p.x + pos; result.grip.w = grip;
+        result.second.x = result.grip.x + grip; result.second.w = extent - pos - grip;
+    }
+    *out = result;
+    return true;
+}
+
+bool ui_pane_cancel(int id) {
+    if (id <= 0 || g.pane_capture != id) return false;
+    g.pane_capture = 0;
+    return true;
+}
+
+bool ui_pane_update(int id, UIPaneRect parent, bool vertical, double position,
+                    double a, double b, double grip, UIPaneSplit *out) {
+    if (id <= 0 || !ui_pane_layout(parent, vertical, position, a, b, grip, out)) {
+        ui_pane_cancel(id);
+        return false;
+    }
+    const UIPaneRect bar = out->grip;
+    double local = vertical ? g.my-parent.y : g.mx-parent.x;
+    if (!isfinite(local) || !isfinite(g.mx) || !isfinite(g.my)) {
+        ui_pane_cancel(id);
+        return true;
+    }
+    if (!g.pane_capture && !g.pane_click_claimed && g.just_clicked &&
+        g.mx >= bar.x && g.mx < bar.x+bar.w && g.my >= bar.y && g.my < bar.y+bar.h) {
+        g.pane_capture = id;
+        g.pane_offset = local - out->position;
+        g.pane_click_claimed = true;
+    }
+    if (g.pane_capture == id) {
+        /* 境界の外へ出ても捕捉を続け、離したフレームの最終位置も取り込む。 */
+        if (g.is_down || g.just_released)
+            ui_pane_layout(parent, vertical, local-g.pane_offset, a, b, grip, out);
+        if (g.just_released || !g.is_down) g.pane_capture = 0;
+        out->dragging = g.pane_capture == id;
+    }
+    return true;
 }
