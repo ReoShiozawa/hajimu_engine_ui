@@ -1,0 +1,69 @@
+# 描画ウィンドウは作らず、2つの実ネイティブプラグインの公開APIを同時に通す。
+取り込む "./engine_ui.hjp" として Layout
+取り込む "./hajimu_gui.hjp" として Gui
+
+# アプリが文字列ID⇔小整数IDの対応を所有する。表示名を識別子にしない。
+変数 paneIds = {"shelf":11,"labels":12,"preview":13}
+変数 zones = {"左":0,"右":1,"上":2,"下":3,"中央":4}
+関数 layoutRows(state, widths):
+    変数 rows = []
+    繰り返す pane の中 state:
+        変数 key = pane["ID"]
+        追加(rows,[paneIds[key],widths[key],pane["表示"],pane["固定"],zones[pane["位置"]],0,[0,0,0,0]])
+    終わり
+    返す rows
+終わり
+
+Layout.UI初期化()
+変数 panes = []
+追加(panes,{"ID":"shelf","名前":"備品","位置":"左"})
+追加(panes,{"ID":"labels","名前":"備品","位置":"左"})
+追加(panes,{"ID":"preview","名前":"見本","位置":"中央","固定":真})
+変数 dock = Gui.ドック配置作成(panes)
+表明(dock>0,"実ネイティブの作業領域を確保")
+変数 first = Gui.ドック配置状態(dock)
+変数 narrow = {"shelf":130,"labels":130,"preview":0}
+変数 wide = {"shelf":200,"labels":160,"preview":0}
+変数 numericA = layoutRows(first,narrow)
+表明(Layout.UI配置変更(numericA) かつ Layout.UI配置保存("資料"),"名前付き配置A")
+# 数値配置は「同一ドックのどのタブが選択されたか」を保管しない。
+# 完全な復元には、ネイティブGUIの状態を同じ名前で明示的に対にする。
+変数 dockByName = {"資料":first}
+表明(first[0]["選択"] かつ first[1]["選択"]==偽,"同名ペインの最初を選択")
+
+# 単一の確定操作で順序/配置/選択を変更。一時変更と確定履歴を分ける。
+変数 changed = [first[1],first[0],first[2]]
+changed[0]["選択"] = 真
+changed[1]["選択"] = 偽
+changed[2]["位置"] = "右"
+変数 numericB = layoutRows(changed,wide)
+表明(Gui.ドック配置適用(dock,changed) かつ Layout.UI配置変更(numericB),"両側で変更確定")
+変数 second = Gui.ドック配置状態(dock)
+表明(second==changed かつ Layout.UI配置状態()==numericB,"適用後の実配置と選択")
+表明(Layout.UI配置保存("照合"),"名前付き配置B")
+dockByName["照合"] = second
+
+表明(Gui.ドック配置履歴(dock,偽) かつ Layout.UI配置履歴(偽),"両側のUndo")
+表明(Gui.ドック配置状態(dock)==first かつ Layout.UI配置状態()==numericA,"Undo後は順・選択・寸法一致")
+表明(Gui.ドック配置履歴(dock,真) かつ Layout.UI配置履歴(真),"両側のRedo")
+表明(Gui.ドック配置状態(dock)==second かつ Layout.UI配置状態()==numericB,"Redo後も一致")
+
+# ポインタ座標はこのテストだけの合成入力。OSのマウスやウィンドウには触れない。
+変数 area = [10,20,300,200]
+Layout.UI更新(143,30,真,真,偽)
+変数 grabbed = Layout.UI分割操作(21,area,"左右",130,90,70,6)
+表明(grabbed[4] かつ grabbed[3]==130,"つまみを捕捉")
+Layout.UI更新(240,400,真,偽,偽)
+変数 preview = Layout.UI分割操作(21,area,"左右",130,90,70,6)
+表明(preview[4] かつ preview[3]!=130,"表示用の未確定移動")
+表明(Layout.UI分割取消(21) かつ Layout.UI分割取消(21)==偽,"捕捉を1回だけ取消")
+表明(Gui.ドック配置状態(dock)==second かつ Layout.UI配置状態()==numericB,"取消で確定済み履歴は変わらない")
+
+# レイアウトとタブを対で復元。知らない名前/重複IDでは何も採用しない。
+表明(Layout.UI配置復元("資料") かつ Gui.ドック配置適用(dock,dockByName["資料"]),"Aを名前から復元")
+表明(Layout.UI配置状態()==numericA かつ Gui.ドック配置状態(dock)==first,"全項目がAに戻る")
+表明(Layout.UI配置復元("未知")==偽,"未知の名前は失敗")
+表明(Gui.ドック配置適用(dock,[first[0],first[0],first[2]])==偽,"重複IDを拒否")
+表明(Layout.UI配置状態()==numericA かつ Gui.ドック配置状態(dock)==first,"拒否時に変更なし")
+表明(Gui.ドック配置解放(dock),"テストが所有するハンドルだけを解放")
+表示("named workspace interop: PASS")
