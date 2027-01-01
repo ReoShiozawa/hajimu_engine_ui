@@ -1,0 +1,23 @@
+# 図書室の備品台帳。寸法・部品・測定の元表を崩さず、2行ずつ表示したい。
+# key と分類IDは変えない。セル文字列は人が入力した原文のまま渡す。
+import "../../display_batch_v1.jp" as View
+var source = []
+追加(source, ["dim.width", 10, true, ["棚板", "幅", "600.00 mm"]])
+追加(source, ["bom.board", 20, true, ["棚板", "枚数", "2"]])
+追加(source, ["measure.1", 30, true, ["棚板", "実測", "600.030 mm"]])
+追加(source, ["dim.depth", 10, true, ["棚板", "奥行", "200.0 mm"]])
+追加(source, ["bom.screw", 20, true, ["ねじ", "個数", "8"]])
+追加(source, ["measure.2", 30, true, ["棚板", "実測", null]])
+追加(source, ["dim.note", 10, true, ["棚板", "備考", ""]])
+追加(source, ["old.record", 30, false, ["棚板", "旧記録", "601.00 mm"]])
+var sections = [null,[10],[20],[30]]
+var result = []
+for filter in sections:
+    var first = View["displayBatch"](source,filter,0,2)
+    var pages = [first]
+    for offset in 範囲(first[2]-1):
+        push(pages,View["displayBatch"](source,filter,offset+1,2))
+    end
+    push(result,pages)
+end
+表示(JSON化(result))

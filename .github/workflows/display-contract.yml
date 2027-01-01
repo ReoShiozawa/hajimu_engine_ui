@@ -1,0 +1,58 @@
+name: Pure Hajimu display contracts
+on:
+  pull_request:
+    paths:
+      - 'display_*.jp'
+      - 'tests/display*.py'
+      - 'examples/reading-room/**'
+      - '.github/workflows/display-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '1.5.2'
+            revision: 1d04364cf314e8d88e856e25c92fe0a898b299d8
+          - version: '1.7.0'
+            revision: 9e47b2aac84c10397a344e4acac9e42bf6757c82
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ReoShiozawa/hajimu
+          ref: ${{ matrix.revision }}
+          path: _runtime
+          sparse-checkout: |
+            src
+            include
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ReoShiozawa/hajimu_engine_ui
+          ref: 0147c554cb7cce3cffbb17a5c5fbbd888378f315
+          path: _rank
+          persist-credentials: false
+      - name: Build pinned native CLI
+        run: |
+          test "$(git -C _runtime rev-parse HEAD)" = "${{ matrix.revision }}"
+          test "$(git -C _rank rev-parse HEAD)" = "0147c554cb7cce3cffbb17a5c5fbbd888378f315"
+          make -C _runtime build
+          make -C _runtime -j2 nihongo
+          _runtime/nihongo --version | grep -F "v${{ matrix.version }}"
+      - name: Exact-head rank then candidate contracts
+        run: |
+          export HAJIMU_BIN="$PWD/_runtime/nihongo"
+          python3 _rank/tests/display_rows_v1_test.py
+          python3 tests/display_rows_v1_test.py
+          python3 tests/display_keyword_matrix.py
+          python3 tests/display_batch_v1_test.py
+          python3 examples/reading-room/render.py "$RUNNER_TEMP/reading-room.html"
