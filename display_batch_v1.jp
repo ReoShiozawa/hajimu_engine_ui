@@ -1,0 +1,181 @@
+# 表示専用。安定IDは呼出側が発行する。行番号や見出しはIDの代わりにしない。
+# 行 = [安定ID, 分類IDまたは無, 表示フラグ, 原文セルの配列]
+# 原文と欠損を保つ。単位変換や四捨五入・権限判定をここで行わない。
+関数 batchNatural(value, maximum):
+    if 型判定(value, "数値")==偽 then
+        return 偽
+    end
+    return value>=0 and value<=maximum and value==floor(value)
+end
+
+# 安定IDは不透明な文字列。数値を文字列化すると大きな番号の桁が丸まるため、
+# 数値型を受け取らない。表示名にはこの制約を課さない。
+関数 batchStableId(id):
+    if 型判定(id,"文字列")==偽 or length(id)==0 or length(id)>96 then
+        return 偽
+    end
+    return regex_match(id,"^[a-zA-Z0-9._:-]+$")
+end
+
+関数 batchSectionKey(section):
+    if 型判定(section, "無") then
+        return "null"
+    end
+    return to_string(section+0)
+end
+
+# 組み立てる直前に型と作業量をまとめて検査する。非表示の行も例外にしない。
+# 成功時は安定ID→元の行番号の索引。0件の成功とエラーを区別する。
+関数 batchRowIndex(rows):
+    if 型判定(rows, "配列")==偽 or length(rows)>1024 then
+        return [0,{}]
+    end
+    var positions = {}
+    var textSize = 0
+    for i in 範囲(length(rows)):
+        var row = rows[i]
+        if 型判定(row,"配列")==偽 or length(row)!=4 then
+            return [0,{}]
+        end
+        if batchStableId(row[0])==偽 then
+            return [0,{}]
+        end
+        if 型判定(row[1],"無")==偽 and batchNatural(row[1],65535)==偽 then
+            return [0,{}]
+        end
+        if 型判定(row[2],"真偽")==偽 or 型判定(row[3],"配列")==偽 then
+            return [0,{}]
+        end
+        var columns = row[3]
+        if length(columns)>16 then
+            return [0,{}]
+        end
+        for cell in columns:
+            if 型判定(cell,"無")==偽 then
+                if 型判定(cell,"文字列")==偽 or length(cell)>2048 then
+                    return [0,{}]
+                end
+                textSize = textSize + length(cell)
+                if textSize>65536 then
+                    return [0,{}]
+                end
+            end
+        end
+        var idKey = row[0]
+        if has(positions,idKey) then
+            return [0,{}]
+        end
+        positions[idKey] = i
+    end
+    return [1,positions]
+end
+
+# 分類は最初の表示行が現れた順。同じ分類内では元の順序を変えない。
+# 複数分類が交互に現れても、全ページの行コピーや並べ替えは不要。
+関数 displayBatch(rows, sections, page, pageSize):
+    var failed = [0,0,0,[],[]]
+    if batchNatural(page,2147483647)==偽 or batchNatural(pageSize,128)==偽 or pageSize==0 then
+        return failed
+    end
+    var allSections = 型判定(sections,"無")
+    var allowed = {}
+    if allSections==偽 then
+        if 型判定(sections,"配列")==偽 or length(sections)>128 then
+            return failed
+        end
+        for section in sections:
+            if 型判定(section,"無")==偽 and batchNatural(section,65535)==偽 then
+                return failed
+            end
+            allowed[batchSectionKey(section)] = 真
+        end
+    end
+    if batchRowIndex(rows)[0]!=1 then
+        return failed
+    end
+    var groupOf = {}
+    var sectionIds = []
+    var counts = []
+    var total = 0
+    for row in rows:
+        if row[2] then
+            var key = batchSectionKey(row[1])
+            if allSections or has(allowed,key) then
+                if has(groupOf,key)==偽 then
+                    groupOf[key] = length(sectionIds)
+                    push(sectionIds,row[1])
+                    push(counts,0)
+                end
+                var group = groupOf[key]
+                counts[group] = counts[group]+1
+                total = total+1
+            end
+        end
+    end
+
+    # [分類ID, 先頭の通算位置, 件数] は、画面側の見出し/部分表示にも使える。
+    var summary = []
+    var nextAt = []
+    var cursor = 0
+    for group in 範囲(length(counts)):
+        push(summary,[sectionIds[group],cursor,counts[group]])
+        push(nextAt,cursor)
+        cursor = cursor+counts[group]
+    end
+    var pages = floor((total+pageSize-1)/pageSize)
+    if page>=pages then
+        return [1,total,pages,summary,[]]
+    end
+    var first = page*pageSize
+    var used = min(pageSize,total-first)
+    var window = 範囲(used)
+    for i in 範囲(length(rows)):
+        var row = rows[i]
+        var key = batchSectionKey(row[1])
+        if row[2] and has(groupOf,key) then
+            var group = groupOf[key]
+            var pos = nextAt[group]
+            nextAt[group] = pos+1
+            if pos>=first and pos<first+used then
+                # 行IDと元位置の両方を返し、空文字・欠損・桁末尾を保持。
+                window[pos-first] = [row[0],i,row[1],slice(row[3],0,length(row[3]))]
+            end
+        end
+    end
+    return [1,total,pages,summary,window]
+end
+
+# 変更された内容と単なる元位置の移動を別々に返す。重複したラベルでも混同しない。
+関数 displayRowDiff(before, after):
+    var left = batchRowIndex(before)
+    var right = batchRowIndex(after)
+    if left[0]!=1 or right[0]!=1 then
+        return [0,[],[],[],[]]
+    end
+    var added = []
+    var removed = []
+    var changed = []
+    var moved = []
+    for row in before:
+        if has(right[1],row[0])==偽 then
+            push(removed,row[0])
+        end
+    end
+    for i in 範囲(length(after)):
+        var row = after[i]
+        var idKey = row[0]
+        if has(left[1],idKey)==偽 then
+            push(added,row[0])
+        else
+            var previous = left[1][idKey]
+            if previous!=i then
+                push(moved,[row[0],previous,i])
+            end
+            var old = before[previous]
+            if old[1]!=row[1] or old[2]!=row[2] or old[3]!=row[3] then
+                push(changed,row[0])
+            end
+        end
+    end
+    return [1,added,removed,changed,moved]
+end
