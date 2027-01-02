@@ -1,0 +1,64 @@
+# 一致した表示行を点数の降順に並べる。
+# 入力 scores の -1 は非表示、0～maxScore は表示する行の点数。
+# 点数は呼出側が既に算出済みのものを用いる。同点は元の順序を保つ。
+# 文字列・モデル状態・永続ID・操作への参照は受け取らない。
+#
+# これは内部処理。利用者向け API は display_rows_v1_public.jp の displayRowOrder。
+# out と buckets は呼出側が今回の処理専用に確保した独立した作業配列。
+# 結果の先頭要素は契約の版（0: 拒否、1: 成功）、次が表示行数。
+# 成功時にだけ out の先頭 used 個が表示用。入力や確定UIは変更しない。
+# 不正な入力の場合、buckets は作業途中でも構わないが out には書かない。
+関数 displayRowsV1(count,maxScore,scores,out,buckets):
+    if 型判定(count,"数値")==偽 or 型判定(maxScore,"数値")==偽 then
+        return [0,0,out]
+    end
+    if count<0 or count>4096 or count!=floor(count) or maxScore<0 or maxScore>64 or maxScore!=floor(maxScore) then
+        return [0,0,out]
+    end
+    if 型判定(scores,"配列")==偽 or 型判定(out,"配列")==偽 or 型判定(buckets,"配列")==偽 then
+        return [0,0,out]
+    end
+    var bucketCount = maxScore+1
+    if length(scores)!=count or length(out)<count or length(buckets)<bucketCount then
+        return [0,0,out]
+    end
+    # 作業配列の内容に依存せず、今回の点数別件数を初期化。
+    for i in 範囲(bucketCount):
+        buckets[i] = 0
+    end
+    var used = 0
+    for i in 範囲(count):
+        var score = scores[i]
+        if 型判定(score,"数値")==偽 then
+            return [0,0,out]
+        end
+        if score < -1 or score > maxScore or score!=floor(score) then
+            return [0,0,out]
+        end
+        if score>=0 then
+            buckets[score] = buckets[score]+1
+            used = used+1
+        end
+    end
+    if used==0 then
+        return [1,0,out]
+    end
+    # 点数別件数から、各点数が出力される最初の行番号を求める。
+    var offset = 0
+    for i in 範囲(bucketCount):
+        var score = maxScore-i
+        var size = buckets[score]
+        buckets[score] = offset
+        offset = offset+size
+    end
+    # 元の順序で書き込むため、同点でも表示の順序は変化しない。
+    for i in 範囲(count):
+        var score = scores[i]
+        if score>=0 then
+            var pos = buckets[score]
+            out[pos] = i
+            buckets[score] = pos+1
+        end
+    end
+    return [1,used,out]
+end

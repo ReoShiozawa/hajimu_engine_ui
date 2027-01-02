@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "module": "display_rows_v1.jp",
+  "entry": "displayRowsV1",
+  "hajimu_minimum_tested_version": "1.5.2",
+  "license": "MIT",
+  "signature": [
+    "count",
+    "maxScore",
+    "scores",
+    "out",
+    "buckets"
+  ],
+  "max_rows": 4096,
+  "max_score": 64,
+  "hidden_score": -1,
+  "result_version": 1,
+  "public_module": "display_rows_v1_public.jp",
+  "public_entry": "displayRowOrder",
+  "entry_visibility": "internal_owned_arrays"
+}

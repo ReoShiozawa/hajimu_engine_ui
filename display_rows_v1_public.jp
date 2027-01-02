@@ -1,0 +1,22 @@
+# 文字列の一致判定と点数の決定は呼出側で行う。
+# 戻り値 [1, 表示する元行番号の配列]。入力不正は [0, []]。
+# 作業配列を呼出元から受け取らないため、別名参照による書換えを防ぐ。
+import "./display_rows_v1.jp" as Core
+関数 displayRowOrder(scores,maxScore):
+    if 型判定(scores,"配列")==偽 or 型判定(maxScore,"数値")==偽 then
+        return [0,[]]
+    end
+    var count = length(scores)
+    if count>4096 or maxScore<0 or maxScore>64 or maxScore!=floor(maxScore) then
+        return [0,[]]
+    end
+    # 範囲() は新しい配列を返す。内部処理が buckets を初期化し、
+    # out のうち実際に書き込んだ表示行だけを最後に切り出す。
+    var out = 範囲(count)
+    var buckets = 範囲(maxScore+1)
+    var result = Core["displayRowsV1"](count,maxScore,scores,out,buckets)
+    if result[0]!=1 then
+        return [0,[]]
+    end
+    return [1,slice(result[2],0,result[1])]
+end

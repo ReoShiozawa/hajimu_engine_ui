@@ -7,6 +7,8 @@ hajimu pkg add engine_ui
 hajimu pkg audit
 ```
 
+ソースから利用できる読み取り専用の一覧表示補助: [点数付き表示行の順序](docs/DISPLAY_ROWS_V1.md)。ネイティブプラグインの既存APIは変更しません。
+
 
 > **はじむ言語**向け IMGUI スタイル UI 状態管理プラグイン
 
